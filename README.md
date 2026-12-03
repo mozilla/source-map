@@ -204,20 +204,23 @@ in the generated source.
 
 #### SourceMapConsumer.initialize(options)
 
-When using `SourceMapConsumer` outside of node.js, for example on the Web, it
-needs to know from what URL to load `lib/mappings.wasm`. You must inform it by
-calling `initialize` before constructing any `SourceMapConsumer`s.
+In a browser, call `initialize` with the URL or bytes of `lib/mappings.wasm`
+before constructing any `SourceMapConsumer`s.
 
 The options object has the following properties:
 
-- `"lib/mappings.wasm"`: A `String` containing the URL of the
-  `lib/mappings.wasm` file, or an `ArrayBuffer` with the contents of `lib/mappings.wasm`.
+- `"lib/mappings.wasm"`: An `ArrayBuffer` with the contents of
+  `lib/mappings.wasm`, or, in a browser, a `String` containing its URL.
 
 ```js
 sourceMap.SourceMapConsumer.initialize({
   "lib/mappings.wasm": "https://example.com/source-map/lib/mappings.wasm",
 });
 ```
+
+In Node.js the file is loaded automatically from the package directory. A
+bundled Node.js application can supply an `ArrayBuffer` instead. Call
+`initialize` before creating the first consumer in that application.
 
 #### new SourceMapConsumer(rawSourceMap)
 

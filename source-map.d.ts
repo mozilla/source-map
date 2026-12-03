@@ -226,14 +226,12 @@ export interface SourceMapConsumerConstructor {
   ): Promise<BasicSourceMapConsumer | IndexedSourceMapConsumer>;
 
   /**
-   * When using SourceMapConsumer outside of node.js, for example on the Web, it
-   * needs to know from what URL to load lib/mappings.wasm. You must inform it
-   * by calling initialize before constructing any SourceMapConsumers.
+   * Call before constructing any SourceMapConsumers. Required in the browser.
+   * Optional in Node.js, which loads lib/mappings.wasm from disk by default.
    *
    * @param mappings an object with the following property:
-   *   - "lib/mappings.wasm": A String containing the URL of the
-   *     lib/mappings.wasm file, or an ArrayBuffer with the contents of
-   *     lib/mappings.wasm.
+   *   - "lib/mappings.wasm": An ArrayBuffer with the contents of
+   *     lib/mappings.wasm, or, in a browser, a String containing its URL.
    */
   initialize(mappings: SourceMappings): void;
 
