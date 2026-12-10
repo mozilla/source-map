@@ -579,12 +579,60 @@ fn is_mapping_separator(byte: u8) -> bool {
     byte == b';' || byte == b','
 }
 
-#[inline]
-fn read_relative_vlq<B>(previous: &mut u32, input: &mut B) -> Result<(), Error>
-where
-    B: Iterator<Item = u8>,
-{
-    let decoded = vlq::decode(input)?;
+/// Decode one base 64 VLQ starting at `input[*pos]`, advancing `*pos` past it.
+///
+/// This matches `vlq::decode`, including its errors, but works on a slice and
+/// an index instead of a `Peekable` iterator: the iterator version keeps its
+/// state in linear memory across calls and compiles to markedly slower wasm
+/// with current rustc.
+#[inline(always)]
+fn decode_vlq(input: &[u8], pos: &mut usize) -> Result<i64, Error> {
+    let mut accum: u64 = 0;
+    let mut shift: u32 = 0;
+
+    loop {
+        let byte = match input.get(*pos) {
+            Some(&b) => b,
+            None => return Err(Error::VlqUnexpectedEof),
+        };
+        *pos += 1;
+
+        let digit = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err(Error::VlqInvalidBase64),
+        };
+
+        let digit_value = ((digit & 0b1_1111) as u64)
+            .checked_shl(shift)
+            .ok_or(Error::VlqOverflow)?;
+        accum = accum.checked_add(digit_value).ok_or(Error::VlqOverflow)?;
+        shift += 5;
+
+        if digit & 0b10_0000 == 0 {
+            break;
+        }
+    }
+
+    let abs_value = accum / 2;
+    if abs_value > (i64::MAX as u64) {
+        return Err(Error::VlqOverflow);
+    }
+
+    // The low bit holds the sign.
+    if (accum & 1) != 0 {
+        Ok(-(abs_value as i64))
+    } else {
+        Ok(abs_value as i64)
+    }
+}
+
+#[inline(always)]
+fn read_relative_vlq(previous: &mut u32, input: &[u8], pos: &mut usize) -> Result<(), Error> {
+    let decoded = decode_vlq(input, pos)?;
     let (new, overflowed) = (*previous as i64).overflowing_add(decoded);
     if overflowed || new > (u32::MAX as i64) {
         return Err(Error::UnexpectedlyBigNumber);
@@ -596,6 +644,12 @@ where
 
     *previous = new as u32;
     Ok(())
+}
+
+/// Whether the mapping being parsed ends at `input[pos]`.
+#[inline(always)]
+fn at_mapping_end(input: &[u8], pos: usize) -> bool {
+    input.get(pos).cloned().map_or(true, is_mapping_separator)
 }
 
 /// Parse a source map's `"mappings"` string into a queryable `Mappings`
@@ -618,14 +672,14 @@ pub fn parse_mappings<O: Observer>(input: &[u8]) -> Result<Mappings<O>, Error> {
     // `A;A;A;...`.
     let mut by_generated = Vec::with_capacity(input.len() / 2);
 
-    let mut input = input.iter().cloned().peekable();
+    let mut pos = 0;
 
-    while let Some(byte) = input.peek().cloned() {
+    while let Some(&byte) = input.get(pos) {
         match byte {
             b';' => {
                 generated_line += 1;
                 generated_column = 0;
-                unwrap(input.next());
+                pos += 1;
 
                 // Because mappings are sorted with regards to generated line
                 // due to the encoding format, and sorting by generated location
@@ -639,33 +693,33 @@ pub fn parse_mappings<O: Observer>(input: &[u8]) -> Result<Mappings<O>, Error> {
                 }
             }
             b',' => {
-                unwrap(input.next());
+                pos += 1;
             }
             _ => {
                 let mut mapping = Mapping::default();
                 mapping.generated_line = generated_line;
 
                 // First is a generated column that is always present.
-                read_relative_vlq(&mut generated_column, &mut input)?;
+                read_relative_vlq(&mut generated_column, input, &mut pos)?;
                 mapping.generated_column = generated_column as u32;
 
                 // Read source, original line, and original column if the
                 // mapping has them.
-                mapping.original = if input.peek().cloned().map_or(true, is_mapping_separator) {
+                mapping.original = if at_mapping_end(input, pos) {
                     None
                 } else {
-                    read_relative_vlq(&mut source, &mut input)?;
-                    read_relative_vlq(&mut original_line, &mut input)?;
-                    read_relative_vlq(&mut original_column, &mut input)?;
+                    read_relative_vlq(&mut source, input, &mut pos)?;
+                    read_relative_vlq(&mut original_line, input, &mut pos)?;
+                    read_relative_vlq(&mut original_column, input, &mut pos)?;
 
                     Some(OriginalLocation {
                         source: source,
                         original_line: original_line,
                         original_column: original_column,
-                        name: if input.peek().cloned().map_or(true, is_mapping_separator) {
+                        name: if at_mapping_end(input, pos) {
                             None
                         } else {
-                            read_relative_vlq(&mut name, &mut input)?;
+                            read_relative_vlq(&mut name, input, &mut pos)?;
                             Some(name)
                         },
                     })
