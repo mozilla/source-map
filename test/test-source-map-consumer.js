@@ -2184,6 +2184,46 @@ exports["test SourceMapConsumer.with and exceptions"] = async function (
   assert.equal(consumer._wasmMappings, null);
 };
 
+exports["test exceptions thrown from eachMapping callbacks"] = async function (
+  assert
+) {
+  const map = await new SourceMapConsumer(util.testMap);
+
+  for (const order of [
+    SourceMapConsumer.GENERATED_ORDER,
+    SourceMapConsumer.ORIGINAL_ORDER,
+  ]) {
+    // Falsy values must be rethrown too.
+    for (const thrown of [new Error("boom"), 0, undefined]) {
+      let calls = 0;
+      let caught = "nothing";
+      try {
+        map.eachMapping(
+          () => {
+            calls++;
+            throw thrown;
+          },
+          null,
+          order
+        );
+      } catch (e) {
+        caught = e;
+      }
+      assert.equal(caught, thrown);
+      assert.equal(calls, 1, "iteration stops after the first exception");
+    }
+  }
+
+  // The pending error is cleared, and the consumer is still usable.
+  let count = 0;
+  map.eachMapping(() => count++);
+  assert.ok(count > 0);
+  util.assertMapping(1, 1, "/the/root/one.js", 1, 1, null, null, map, assert);
+
+  map.destroy();
+  assert.equal(map._wasmMappings, null);
+};
+
 exports["test a mapping at the boundary of indexed source map offset"] =
   async function (assert) {
     const map = await new SourceMapConsumer(

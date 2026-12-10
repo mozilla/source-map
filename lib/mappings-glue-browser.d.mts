@@ -58,19 +58,17 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_mappings_free: (a: number, b: number) => void;
-    readonly mappings_allGeneratedLocationsFor: (a: number, b: number, c: number, d: number, e: number, f: any) => [number, number];
-    readonly mappings_byGeneratedLocation: (a: number, b: any) => [number, number];
-    readonly mappings_byOriginalLocation: (a: number, b: any) => [number, number];
+    readonly mappings_allGeneratedLocationsFor: (a: number, b: number, c: number, d: number, e: number, f: any) => void;
+    readonly mappings_byGeneratedLocation: (a: number, b: any) => void;
+    readonly mappings_byOriginalLocation: (a: number, b: any) => void;
     readonly mappings_computeColumnSpans: (a: number) => void;
-    readonly mappings_generatedLocationFor: (a: number, b: number, c: number, d: number, e: number, f: any) => [number, number];
-    readonly mappings_originalLocationFor: (a: number, b: number, c: number, d: number, e: any) => [number, number];
+    readonly mappings_generatedLocationFor: (a: number, b: number, c: number, d: number, e: number, f: any) => void;
+    readonly mappings_originalLocationFor: (a: number, b: number, c: number, d: number, e: any) => void;
     readonly parseMappings: (a: number, b: number) => [number, number, number];
-    readonly __wbindgen_exn_store: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

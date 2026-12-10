@@ -92,7 +92,7 @@ extern "C" {
     /// `has_last_generated_column`; `source`, `original_line` and
     /// `original_column` only when `has_original`; `name` only when
     /// `has_name`.
-    #[wasm_bindgen(method, js_name = call, catch)]
+    #[wasm_bindgen(method, js_name = call)]
     fn invoke(
         this: &MappingCallback,
         ctx: &JsValue,
@@ -106,11 +106,11 @@ extern "C" {
         original_column: u32,
         has_name: bool,
         name: u32,
-    ) -> Result<(), JsValue>;
+    );
 }
 
 #[inline]
-fn emit(cb: &MappingCallback, mapping: &Mapping) -> Result<(), JsValue> {
+fn emit(cb: &MappingCallback, mapping: &Mapping) {
     let (has_last_generated_column, last_generated_column) =
         match mapping.last_generated_column {
             Some(c) => (true, c),
@@ -198,21 +198,19 @@ pub fn parse_mappings(mappings: &str) -> Result<Mappings, JsValue> {
 impl Mappings {
     /// Invoke `cb` on each mapping, in order of generated location.
     #[wasm_bindgen(js_name = byGeneratedLocation)]
-    pub fn by_generated_location(&mut self, cb: &MappingCallback) -> Result<(), JsValue> {
+    pub fn by_generated_location(&mut self, cb: &MappingCallback) {
         for m in self.inner.by_generated_location().iter() {
-            emit(cb, m)?;
+            emit(cb, m);
         }
-        Ok(())
     }
 
     /// Invoke `cb` on each mapping that has original location information, in
     /// order of original location.
     #[wasm_bindgen(js_name = byOriginalLocation)]
-    pub fn by_original_location(&mut self, cb: &MappingCallback) -> Result<(), JsValue> {
+    pub fn by_original_location(&mut self, cb: &MappingCallback) {
         for m in self.inner.by_original_location() {
-            emit(cb, m)?;
+            emit(cb, m);
         }
-        Ok(())
     }
 
     /// Compute column spans for the mappings.
@@ -230,14 +228,13 @@ impl Mappings {
         generated_column: u32,
         bias: u32,
         cb: &MappingCallback,
-    ) -> Result<(), JsValue> {
+    ) {
         if let Some(m) =
             self.inner
                 .original_location_for(generated_line, generated_column, u32_to_bias(bias))
         {
-            emit(cb, m)?;
+            emit(cb, m);
         }
-        Ok(())
     }
 
     /// Find the mapping for the given original location, if any exists, and
@@ -250,16 +247,15 @@ impl Mappings {
         original_column: u32,
         bias: u32,
         cb: &MappingCallback,
-    ) -> Result<(), JsValue> {
+    ) {
         if let Some(m) = self.inner.generated_location_for(
             source,
             original_line,
             original_column,
             u32_to_bias(bias),
         ) {
-            emit(cb, m)?;
+            emit(cb, m);
         }
-        Ok(())
     }
 
     /// Find all mappings for the given original location and invoke `cb` on
@@ -275,7 +271,7 @@ impl Mappings {
         has_original_column: bool,
         original_column: u32,
         cb: &MappingCallback,
-    ) -> Result<(), JsValue> {
+    ) {
         let original_column = if has_original_column {
             Some(original_column)
         } else {
@@ -286,8 +282,7 @@ impl Mappings {
             .inner
             .all_generated_locations_for(source, original_line, original_column)
         {
-            emit(cb, m)?;
+            emit(cb, m);
         }
-        Ok(())
     }
 }
