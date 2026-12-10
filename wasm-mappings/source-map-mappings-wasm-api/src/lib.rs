@@ -3,10 +3,17 @@
 //! This is a `wasm-bindgen` module. JS obtains a `Mappings` handle from
 //! `parseMappings`, queries it, and calls `free()` on it when finished.
 //!
-//! Query methods that yield mappings take a `MappingCallback` -- a JS function
-//! invoked once per mapping with a flat list of primitives. Passing the
-//! callback per-call (rather than as a single module-level import) is what
-//! lets JS avoid maintaining a stack of "currently active" callbacks.
+//! The iteration methods (`byGeneratedLocation`, `byOriginalLocation`) take a
+//! `MappingCallback` -- a JS function invoked once per mapping with a flat list
+//! of primitives. Passing the callback per-call (rather than as a single
+//! module-level import) is what lets JS avoid maintaining a stack of
+//! "currently active" callbacks.
+//!
+//! The point queries (`originalLocationFor`, `generatedLocationFor`,
+//! `allGeneratedLocationsFor`) instead write their results into a buffer owned
+//! by the `Mappings` handle and return a pointer to it, so that a query makes
+//! no calls from wasm back into JS. See `RESULT_STRIDE` for the layout; JS
+//! reads it through a `Uint32Array` over `wasmMemory().buffer`.
 
 #![deny(missing_docs)]
 
@@ -151,6 +158,90 @@ fn emit(cb: &MappingCallback, mapping: &Mapping) {
     )
 }
 
+/// Number of `u32` words each mapping takes in a query's result buffer.
+///
+/// The buffer starts with one word holding the number of mappings, followed by
+/// that many records of these words:
+///
+/// | index | field                                      |
+/// | ----- | ------------------------------------------ |
+/// | 0     | generated line                             |
+/// | 1     | generated column                           |
+/// | 2     | last generated column (exclusive)          |
+/// | 3     | source index                               |
+/// | 4     | original line                              |
+/// | 5     | original column                            |
+/// | 6     | name index                                 |
+/// | 7     | flags: `RESULT_HAS_LAST_GENERATED_COLUMN`, |
+/// |       | `RESULT_HAS_ORIGINAL`, `RESULT_HAS_NAME`   |
+///
+/// Fields whose flag is not set are 0. Keep in sync with `lib/wasm.js`.
+const RESULT_STRIDE: usize = 8;
+const RESULT_HAS_LAST_GENERATED_COLUMN: u32 = 1;
+const RESULT_HAS_ORIGINAL: u32 = 2;
+const RESULT_HAS_NAME: u32 = 4;
+
+#[inline]
+fn push_result(results: &mut Vec<u32>, mapping: &Mapping) {
+    let mut flags = 0;
+    let last_generated_column = match mapping.last_generated_column {
+        Some(c) => {
+            flags |= RESULT_HAS_LAST_GENERATED_COLUMN;
+            c
+        }
+        None => 0,
+    };
+    let (source, original_line, original_column, name) = match mapping.original.as_ref() {
+        Some(original) => {
+            flags |= RESULT_HAS_ORIGINAL;
+            let name = match original.name {
+                Some(name) => {
+                    flags |= RESULT_HAS_NAME;
+                    name
+                }
+                None => 0,
+            };
+            (
+                original.source,
+                original.original_line,
+                original.original_column,
+                name,
+            )
+        }
+        None => (0, 0, 0, 0),
+    };
+    results.extend_from_slice(&[
+        mapping.generated_line,
+        mapping.generated_column,
+        last_generated_column,
+        source,
+        original_line,
+        original_column,
+        name,
+        flags,
+    ]);
+}
+
+/// Reset `results` to hold zero mappings.
+#[inline]
+fn begin_results(results: &mut Vec<u32>) {
+    results.clear();
+    results.push(0);
+}
+
+/// Store the mapping count and return the buffer's address.
+#[inline]
+fn finish_results(results: &mut Vec<u32>) -> u32 {
+    results[0] = ((results.len() - 1) / RESULT_STRIDE) as u32;
+    results.as_ptr() as usize as u32
+}
+
+/// The module's `WebAssembly.Memory`, for reading query results.
+#[wasm_bindgen(js_name = wasmMemory)]
+pub fn wasm_memory() -> JsValue {
+    wasm_bindgen::memory()
+}
+
 #[inline]
 fn u32_to_bias(bias: u32) -> Bias {
     match bias {
@@ -179,6 +270,8 @@ fn u32_to_bias(bias: u32) -> Bias {
 #[derive(Debug)]
 pub struct Mappings {
     inner: source_map_mappings::Mappings<Observer>,
+    /// Result buffer of the last point query; see `RESULT_STRIDE`.
+    results: Vec<u32>,
 }
 
 /// Parse a source map's `mappings` string.
@@ -190,7 +283,10 @@ pub struct Mappings {
 #[wasm_bindgen(js_name = parseMappings)]
 pub fn parse_mappings(mappings: &str) -> Result<Mappings, JsValue> {
     source_map_mappings::parse_mappings(mappings.as_bytes())
-        .map(|inner| Mappings { inner })
+        .map(|inner| Mappings {
+            inner,
+            results: Vec::new(),
+        })
         .map_err(|e| JsValue::from(e as u32))
 }
 
@@ -219,26 +315,29 @@ impl Mappings {
         self.inner.compute_column_spans();
     }
 
-    /// Find the mapping for the given generated location, if any exists, and
-    /// invoke `cb` with it once.
+    /// Find the mapping for the given generated location, if any exists.
+    ///
+    /// Returns the address of the result buffer, holding zero or one mapping.
     #[wasm_bindgen(js_name = originalLocationFor)]
     pub fn original_location_for(
         &mut self,
         generated_line: u32,
         generated_column: u32,
         bias: u32,
-        cb: &MappingCallback,
-    ) {
+    ) -> u32 {
+        begin_results(&mut self.results);
         if let Some(m) =
             self.inner
                 .original_location_for(generated_line, generated_column, u32_to_bias(bias))
         {
-            emit(cb, m);
+            push_result(&mut self.results, m);
         }
+        finish_results(&mut self.results)
     }
 
-    /// Find the mapping for the given original location, if any exists, and
-    /// invoke `cb` with it once.
+    /// Find the mapping for the given original location, if any exists.
+    ///
+    /// Returns the address of the result buffer, holding zero or one mapping.
     #[wasm_bindgen(js_name = generatedLocationFor)]
     pub fn generated_location_for(
         &mut self,
@@ -246,20 +345,22 @@ impl Mappings {
         original_line: u32,
         original_column: u32,
         bias: u32,
-        cb: &MappingCallback,
-    ) {
+    ) -> u32 {
+        begin_results(&mut self.results);
         if let Some(m) = self.inner.generated_location_for(
             source,
             original_line,
             original_column,
             u32_to_bias(bias),
         ) {
-            emit(cb, m);
+            push_result(&mut self.results, m);
         }
+        finish_results(&mut self.results)
     }
 
-    /// Find all mappings for the given original location and invoke `cb` on
-    /// each of them.
+    /// Find all mappings for the given original location.
+    ///
+    /// Returns the address of the result buffer, holding every match.
     ///
     /// When `has_original_column` is false, `original_column` is ignored and
     /// every mapping with a matching source and original line is yielded.
@@ -270,19 +371,20 @@ impl Mappings {
         original_line: u32,
         has_original_column: bool,
         original_column: u32,
-        cb: &MappingCallback,
-    ) {
+    ) -> u32 {
         let original_column = if has_original_column {
             Some(original_column)
         } else {
             None
         };
 
+        begin_results(&mut self.results);
         for m in self
             .inner
             .all_generated_locations_for(source, original_line, original_column)
         {
-            emit(cb, m);
+            push_result(&mut self.results, m);
         }
+        finish_results(&mut self.results)
     }
 }
