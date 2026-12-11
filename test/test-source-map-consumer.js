@@ -2184,6 +2184,88 @@ exports["test SourceMapConsumer.with and exceptions"] = async function (
   assert.equal(consumer._wasmMappings, null);
 };
 
+exports["test exceptions thrown from eachMapping callbacks"] = async function (
+  assert
+) {
+  const map = await new SourceMapConsumer(util.testMap);
+
+  for (const order of [
+    SourceMapConsumer.GENERATED_ORDER,
+    SourceMapConsumer.ORIGINAL_ORDER,
+  ]) {
+    // Falsy values must be rethrown too.
+    for (const thrown of [new Error("boom"), 0, undefined]) {
+      let calls = 0;
+      let caught = "nothing";
+      try {
+        map.eachMapping(
+          () => {
+            calls++;
+            throw thrown;
+          },
+          null,
+          order
+        );
+      } catch (e) {
+        caught = e;
+      }
+      assert.equal(caught, thrown);
+      assert.equal(calls, 1, "iteration stops after the first exception");
+    }
+  }
+
+  // The pending error is cleared, and the consumer is still usable.
+  let count = 0;
+  map.eachMapping(() => count++);
+  assert.ok(count > 0);
+  util.assertMapping(1, 1, "/the/root/one.js", 1, 1, null, null, map, assert);
+
+  map.destroy();
+  assert.equal(map._wasmMappings, null);
+};
+
+exports["test queries after the wasm memory grew"] = async function (assert) {
+  const small = await new SourceMapConsumer(util.testMap);
+  util.assertMapping(1, 1, "/the/root/one.js", 1, 1, null, null, small, assert);
+  const allBefore = small.allGeneratedPositionsFor({
+    source: "/the/root/one.js",
+    line: 1,
+  });
+  assert.ok(allBefore.length > 1);
+
+  // Parsing a large map grows the wasm memory, which detaches any view over
+  // the old buffer. Queries on `small` must still read correct results.
+  const memory = small._wasm.wasmMemory();
+  const before = memory.buffer.byteLength;
+  const generator = new SourceMapGenerator({ file: "big.js" });
+  for (let line = 1; line <= 2000; line++) {
+    for (let column = 0; column < 100; column++) {
+      generator.addMapping({
+        generated: { line, column: column * 10 },
+        original: { line, column },
+        source: "big-source.js",
+      });
+    }
+  }
+  const big = await new SourceMapConsumer(generator.toString());
+  assert.deepEqual(big.originalPositionFor({ line: 2000, column: 990 }), {
+    source: "big-source.js",
+    line: 2000,
+    column: 99,
+    name: null,
+  });
+  assert.ok(memory.buffer.byteLength > before, "the wasm memory grew");
+
+  util.assertMapping(1, 1, "/the/root/one.js", 1, 1, null, null, small, assert);
+  assert.deepEqual(
+    small.allGeneratedPositionsFor({ source: "/the/root/one.js", line: 1 }),
+    allBefore
+  );
+
+  big.destroy();
+  small.destroy();
+};
+
 exports["test a mapping at the boundary of indexed source map offset"] =
   async function (assert) {
     const map = await new SourceMapConsumer(

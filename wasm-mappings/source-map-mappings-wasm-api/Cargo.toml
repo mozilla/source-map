@@ -20,7 +20,7 @@ crate-type = ["cdylib"]
 
 [profile.release]
 debug = false
-opt-level = "z"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

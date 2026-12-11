@@ -1,4 +1,5 @@
 extern crate source_map_mappings;
+extern crate vlq;
 
 use source_map_mappings::{parse_mappings, Bias, Mapping, Mappings, OriginalLocation};
 
@@ -12,6 +13,44 @@ fn parse_empty_mappings() {
 #[test]
 fn invalid_mappings() {
     assert!(parse_mappings::<()>(b"...").is_err());
+}
+
+fn parse_error_code(input: &[u8]) -> u32 {
+    parse_mappings::<()>(input).expect_err("should fail to parse") as u32
+}
+
+fn vlq(value: i64) -> Vec<u8> {
+    let mut out = vec![];
+    vlq::encode(value, &mut out).unwrap();
+    out
+}
+
+#[test]
+fn parse_error_codes() {
+    // UnexpectedNegativeNumber: generated column -1.
+    assert_eq!(parse_error_code(b"D"), 1);
+    // UnexpectedlyBigNumber: generated column 2**32.
+    assert_eq!(parse_error_code(&vlq(1 << 32)), 2);
+    // VlqUnexpectedEof: a continuation digit, then the end of the input.
+    assert_eq!(parse_error_code(b"AAAg"), 3);
+    // VlqInvalidBase64.
+    assert_eq!(parse_error_code(b"AA$A"), 4);
+    // VlqOverflow: more continuation digits than fit in 64 bits.
+    assert_eq!(parse_error_code(b"ggggggggggggggB"), 5);
+}
+
+#[test]
+fn parse_vlq_extremes() {
+    let mut input = vlq(u32::MAX as i64);
+    input.extend_from_slice(b",");
+    input.extend(vlq(-(u32::MAX as i64)));
+    let mappings = parse_mappings::<()>(&input).unwrap();
+    let columns: Vec<u32> = mappings
+        .by_generated_location()
+        .iter()
+        .map(|m| m.generated_column)
+        .collect();
+    assert_eq!(columns, [0, u32::MAX]);
 }
 
 // From mozilla/source-map's test/util.js `exports.testMap`.
