@@ -2392,7 +2392,7 @@ exports[
 
 exports["test nested indexed source map sources is linear in depth"] =
   async function (assert) {
-    // CVE-2026-93749: the sources getter used to re-read each nested
+    // The sources getter used to re-read each nested
     // consumer's sources per item, which is exponential in the nesting depth.
     const depth = 12;
     const consumer = await new SourceMapConsumer(nestedIndexedMap(depth, 1));

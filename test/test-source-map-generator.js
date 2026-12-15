@@ -916,8 +916,6 @@ exports["test serializing large generated line gaps"] = function (assert) {
 exports[
   "test copying an indexed map with a large section offset into a generator"
 ] = async function (assert) {
-  // CVE-2026-93749: copying mappings from an indexed map with a large
-  // section offset.line must not build the ';' run one rope node at a time.
   const consumer = await new SourceMapConsumer({
     version: 3,
     sections: [
