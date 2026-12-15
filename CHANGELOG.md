@@ -5,16 +5,12 @@
 - Require Node.js 18 or later. `lib/mappings.wasm` is now built with
   wasm-pack and uses WebAssembly multi-value and reference types, which
   older Node.js versions do not support.
-- Limit a section's `offset.line` in indexed source maps and fix other
-  denial-of-service paths from malicious maps (CVE-2026-93749), ported from
-  source-map-js
+- Limit the upper bound for a section's `offset.line` in an indexed source map
+  (CVE-2026-93749), ported from source-map-js
   ([7rulnik/source-map-js#79](https://github.com/7rulnik/source-map-js/pull/79)).
   Section offsets must now be non-negative safe integers, and `offset.line`
   may not exceed 10,000,000, including the summed offsets of nested sections;
-  `SourceMapConsumer` rejects maps that break these rules. The `sources`
-  getter of nested indexed maps, `SourceMapGenerator` serialization of large
-  line gaps, and `SourceNode.fromStringWithSourceMap` past the end of the
-  code no longer take exponential or unbounded time and memory.
+  `SourceMapConsumer` rejects maps that break these rules.
 
 ## 0.8.0
 
