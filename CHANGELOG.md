@@ -5,6 +5,12 @@
 - Require Node.js 18 or later. `lib/mappings.wasm` is now built with
   wasm-pack and uses WebAssembly multi-value and reference types, which
   older Node.js versions do not support.
+- Fix denial of service from malicious indexed source maps
+  (CVE-2026-93749), ported from source-map-js
+  ([7rulnik/source-map-js#79](https://github.com/7rulnik/source-map-js/pull/79)).
+  Section offsets must now be non-negative safe integers, and `offset.line`
+  may not exceed 10,000,000, including the summed offsets of nested sections;
+  `SourceMapConsumer` rejects maps that break these rules.
 
 ## 0.8.0
 

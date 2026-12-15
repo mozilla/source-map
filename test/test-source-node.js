@@ -670,3 +670,59 @@ exports["test from issue 258"] = async function (assert) {
   node.add(SourceNode.fromStringWithSourceMap(reactCode, map));
   map.destroy();
 };
+
+exports[
+  "test .fromStringWithSourceMap() with indexed map offset past end of code"
+] = async function (assert) {
+  // CVE-2026-93749: a section offset.line far past the end of the code must
+  // not make fromStringWithSourceMap add empty lines one at a time.
+  const map = await new SourceMapConsumer({
+    version: 3,
+    sections: [
+      {
+        offset: { line: 1e7, column: 0 },
+        map: {
+          version: 3,
+          sources: ["a.js"],
+          sourcesContent: ["a"],
+          names: [],
+          mappings: "AAAA",
+        },
+      },
+    ],
+  });
+
+  const node = SourceNode.fromStringWithSourceMap("var x;\n", map);
+  map.destroy();
+  assert.equal(node.toString(), "var x;\n");
+  assert.ok(node.children.length < 10, node.children.length + " children");
+};
+
+exports["test .fromStringWithSourceMap() with deeply nested indexed map"] =
+  async function (assert) {
+    // CVE-2026-93749: nested indexed maps used to make the sources lookup in
+    // fromStringWithSourceMap exponential in the nesting depth.
+    let input = {
+      version: 3,
+      sources: ["a.js"],
+      sourcesContent: ["a"],
+      names: [],
+      mappings: "AAAA",
+    };
+    for (let i = 0; i < 40; i++) {
+      input = {
+        version: 3,
+        sections: [{ offset: { line: 0, column: 0 }, map: input }],
+      };
+    }
+    const map = await new SourceMapConsumer(input);
+
+    const node = SourceNode.fromStringWithSourceMap("var x;\n", map);
+    map.destroy();
+    assert.equal(node.toString(), "var x;\n");
+    const contents = {};
+    node.walkSourceContents((source, content) => {
+      contents[source] = content;
+    });
+    assert.deepEqual(contents, { "a.js": "a" });
+  };
