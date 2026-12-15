@@ -899,3 +899,43 @@ exports["test numeric names #231"] = function (assert) {
   assert.equal(map.names.length, 1, "Should have one name");
   assert.equal(map.names[0], "8", "Should have the right name");
 };
+
+exports["test serializing large generated line gaps"] = function (assert) {
+  const map = new SourceMapGenerator({ file: "min.js" });
+  map.addMapping({ generated: { line: 1, column: 0 } });
+  map.addMapping({ generated: { line: 3, column: 0 } });
+  map.addMapping({ generated: { line: 1e6 + 3, column: 0 } });
+
+  const mappings = map.toJSON().mappings;
+  assert.equal(mappings.length, 3 + 2 + 1e6);
+  assert.equal(mappings.slice(0, 4), "A;;A");
+  assert.equal(mappings.slice(-2), ";A");
+  assert.equal(mappings.indexOf("A", 4), mappings.length - 1);
+};
+
+exports[
+  "test copying an indexed map with a large section offset into a generator"
+] = async function (assert) {
+  const consumer = await new SourceMapConsumer({
+    version: 3,
+    sections: [
+      {
+        offset: { line: 1e7, column: 0 },
+        map: { version: 3, sources: ["a.js"], names: [], mappings: "AAAA" },
+      },
+    ],
+  });
+  const map = new SourceMapGenerator({ file: "min.js" });
+  consumer.eachMapping(m => {
+    map.addMapping({
+      generated: { line: m.generatedLine, column: m.generatedColumn },
+      original: { line: m.originalLine, column: m.originalColumn },
+      source: m.source,
+    });
+  });
+  consumer.destroy();
+
+  const mappings = map.toJSON().mappings;
+  assert.equal(mappings.length, 1e7 + 4);
+  assert.equal(mappings.slice(-5), ";AAAA");
+};

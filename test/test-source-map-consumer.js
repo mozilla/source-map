@@ -2274,3 +2274,142 @@ exports["test a mapping at the boundary of indexed source map offset"] =
     util.assertMapping(1, 0, "/the/root/one.js", 1, 0, null, null, map, assert);
     map.destroy();
   };
+
+async function rejects(assert, promise, pattern, message) {
+  let error;
+  try {
+    const consumer = await promise;
+    consumer.destroy();
+  } catch (e) {
+    error = e;
+  }
+  assert.ok(error instanceof Error, message);
+  if (pattern) {
+    assert.ok(pattern.test(error.message), message + ": " + error.message);
+  }
+}
+
+exports["test indexed source map errors on invalid section offsets"] =
+  async function (assert) {
+    const invalid = [
+      -1,
+      1.5,
+      NaN,
+      Infinity,
+      -Infinity,
+      9007199254740992,
+      "1",
+      null,
+      {},
+    ];
+
+    for (const value of invalid) {
+      for (const field of ["line", "column"]) {
+        const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+        map.sections[0].offset[field] = value;
+        await rejects(
+          assert,
+          new SourceMapConsumer(map),
+          null,
+          `offset.${field} = ${String(value)}`
+        );
+      }
+    }
+
+    // A missing offset field is rejected too.
+    const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+    delete map.sections[0].offset.line;
+    await rejects(assert, new SourceMapConsumer(map), null, "no offset.line");
+  };
+
+exports[
+  "test indexed source map errors when section offset line is too large"
+] = async function (assert) {
+  const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+  map.sections[1].offset = { line: 1e7 + 1, column: 0 };
+  await rejects(
+    assert,
+    new SourceMapConsumer(map),
+    /must not exceed/,
+    "offset.line = 1e7 + 1"
+  );
+};
+
+exports["test indexed source map accepts large valid section offsets"] =
+  async function (assert) {
+    const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+    map.sections[0].offset = { line: 0, column: 5000000 };
+    map.sections[1].offset = { line: 1e7, column: 0 };
+
+    const consumer = await new SourceMapConsumer(map);
+    let pos = consumer.originalPositionFor({ line: 1e7 + 1, column: 1 });
+    assert.equal(pos.source, "/the/root/two.js");
+    pos = consumer.originalPositionFor({ line: 1, column: 5000001 });
+    assert.equal(pos.source, "/the/root/one.js");
+    consumer.destroy();
+  };
+
+function nestedIndexedMap(depth, offsetLine) {
+  let map = {
+    version: 3,
+    sources: ["a.js"],
+    sourcesContent: ["a"],
+    names: [],
+    mappings: "AAAA",
+  };
+  for (let i = 0; i < depth; i++) {
+    map = {
+      version: 3,
+      sections: [{ offset: { line: offsetLine, column: 0 }, map }],
+    };
+  }
+  return map;
+}
+
+exports["test nested indexed source map offsets add up"] = async function (
+  assert
+) {
+  const consumer = await new SourceMapConsumer(nestedIndexedMap(5, 1000));
+  const lines = [];
+  consumer.eachMapping(m => lines.push(m.generatedLine));
+  assert.deepEqual(lines, [5001]);
+  consumer.destroy();
+};
+
+exports[
+  "test nested indexed source map errors when total offset line is too large"
+] = async function (assert) {
+  // Each level is within the bound, but together they exceed it.
+  const ok = await new SourceMapConsumer(nestedIndexedMap(2, 5e6));
+  ok.destroy();
+  await rejects(
+    assert,
+    new SourceMapConsumer(nestedIndexedMap(3, 5e6)),
+    /including offsets of nested sections/,
+    "three levels of 5e6"
+  );
+};
+
+exports["test nested indexed source map sources is linear in depth"] =
+  async function (assert) {
+    // The sources getter used to re-read each nested
+    // consumer's sources per item, which is exponential in the nesting depth.
+    const depth = 12;
+    const consumer = await new SourceMapConsumer(nestedIndexedMap(depth, 1));
+    let innermost = consumer;
+    for (let i = 0; i < depth; i++) {
+      innermost = innermost._sections[0].consumer;
+    }
+    let reads = 0;
+    const innermostSources = innermost.sources;
+    Object.defineProperty(innermost, "sources", {
+      get() {
+        reads++;
+        return innermostSources;
+      },
+    });
+
+    assert.deepEqual(consumer.sources, ["a.js"]);
+    assert.equal(reads, 1);
+    consumer.destroy();
+  };
