@@ -5,8 +5,8 @@
 - Require Node.js 18 or later. `lib/mappings.wasm` is now built with
   wasm-pack and uses WebAssembly multi-value and reference types, which
   older Node.js versions do not support.
-- Limit the upper bound of section's `offset.line` in indexed source maps and fix other
-  denial-of-service paths from malicious maps (CVE-2026-93749), ported from
+- Limit the upper bound of a section's `offset.line` in indexed source maps and fix other
+  denial-of-service paths from malicious maps ([CVE-2026-93749](https://nvd.nist.gov/vuln/detail/cve-2026-93749)), ported from
   source-map-js
   ([7rulnik/source-map-js#79](https://github.com/7rulnik/source-map-js/pull/79)).
   Section offsets must now be non-negative safe integers, and `offset.line`
