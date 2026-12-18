@@ -2413,3 +2413,59 @@ exports["test nested indexed source map sources is linear in depth"] =
     assert.equal(reads, 1);
     consumer.destroy();
   };
+
+async function countDestroyedSections(assert, map, pattern) {
+  // Count the section consumers freed while building the indexed map.
+  const destroy = BasicSourceMapConsumer.prototype.destroy;
+  let destroyed = 0;
+  BasicSourceMapConsumer.prototype.destroy = function () {
+    destroyed++;
+    return destroy.call(this);
+  };
+  try {
+    await rejects(assert, new SourceMapConsumer(map), pattern, "invalid map");
+  } finally {
+    BasicSourceMapConsumer.prototype.destroy = destroy;
+  }
+  return destroyed;
+}
+
+exports[
+  "test indexed source map destroys built sections when a later section is invalid"
+] = async function (assert) {
+  const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+  map.sections.push({
+    offset: { line: 0, column: 0 },
+    map: map.sections[0].map,
+  });
+  const destroyed = await countDestroyedSections(
+    assert,
+    map,
+    /ordered and non-overlapping/
+  );
+  assert.equal(destroyed, 2);
+};
+
+exports[
+  "test indexed source map destroys built sections when a section map is invalid"
+] = async function (assert) {
+  const map = JSON.parse(JSON.stringify(util.indexedTestMap));
+  map.sections[1].map = Object.assign({}, map.sections[1].map, { version: 2 });
+  const destroyed = await countDestroyedSections(
+    assert,
+    map,
+    /Unsupported version/
+  );
+  assert.equal(destroyed, 1);
+};
+
+exports[
+  "test indexed source map destroys a nested section whose total offset is too large"
+] = async function (assert) {
+  const destroyed = await countDestroyedSections(
+    assert,
+    nestedIndexedMap(3, 5e6),
+    /including offsets of nested sections/
+  );
+  assert.equal(destroyed, 1);
+};

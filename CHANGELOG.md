@@ -15,6 +15,8 @@
   getter of nested indexed maps, `SourceMapGenerator` serialization of large
   line gaps, and `SourceNode.fromStringWithSourceMap` past the end of the
   code no longer take exponential or unbounded time and memory.
+- When an indexed source map is rejected, the consumers already built for its
+  sections are destroyed, so their WebAssembly memory is freed.
 
 ## 0.8.0
 
