@@ -261,6 +261,105 @@ exports["test .fromStringWithSourceMap()"] = forEachNewline(async function (
   assert.equal(map.mappings, util.testMap.mappings);
 });
 
+exports["test .fromStringWithSourceMap() keeps a mapping at end of input"] =
+  async function (assert) {
+    const input = {
+      version: 3,
+      sources: ["a.js"],
+      names: ["end"],
+      mappings: "AAAA,CAACA",
+    };
+    const node = await SourceMapConsumer.with(input, null, consumer =>
+      SourceNode.fromStringWithSourceMap("x", consumer, "src")
+    );
+    const result = node.toStringWithSourceMap();
+    assert.equal(result.code, "x");
+    assert.equal(result.map.toJSON().mappings, input.mappings);
+    const chunks = [];
+    node.walk(chunk => chunks.push(chunk));
+    assert.deepEqual(chunks, ["x"]);
+    await SourceMapConsumer.with(result.map.toJSON(), null, consumer => {
+      const end = consumer.originalPositionFor({ line: 1, column: 1 });
+      assert.equal(end.source, "src/a.js");
+      assert.equal(end.column, 1);
+      assert.equal(end.name, "end");
+      const generated = consumer.generatedPositionFor(end);
+      assert.equal(generated.line, 1);
+      assert.equal(generated.column, 1);
+    });
+
+    const wrapped = new SourceNode().add(["pre\n", node, new SourceNode()]);
+    assert.equal(
+      wrapped.toStringWithSourceMap().map.toJSON().mappings,
+      ";" + input.mappings
+    );
+
+    // A later chunk should supply its own mapping at this position.
+    node.add("y");
+    assert.equal(node.toStringWithSourceMap().map.toJSON().mappings, "AAAA,C");
+  };
+
+exports["test .fromStringWithSourceMap() preserves a final empty line"] =
+  forEachNewline(async function (assert, nl) {
+    const input = {
+      version: 3,
+      sources: ["a.js"],
+      names: [],
+      mappings: "AAAA;AACA",
+    };
+    const node = await SourceMapConsumer.with(input, null, consumer =>
+      SourceNode.fromStringWithSourceMap("x" + nl, consumer)
+    );
+    assert.equal(
+      node.toStringWithSourceMap().map.toJSON().mappings,
+      input.mappings
+    );
+  });
+
+exports["test .fromStringWithSourceMap() keeps distinct generated positions"] =
+  async function (assert) {
+    const input = {
+      version: 3,
+      sources: ["a.js"],
+      names: [],
+      mappings: "AAAA,CAAA",
+    };
+    const node = await SourceMapConsumer.with(input, null, consumer =>
+      SourceNode.fromStringWithSourceMap("x", consumer)
+    );
+    assert.equal(
+      node.toStringWithSourceMap().map.toJSON().mappings,
+      input.mappings
+    );
+    node.add(new SourceNode(2, 0, "a.js", "y"));
+    assert.equal(
+      node.toStringWithSourceMap().map.toJSON().mappings,
+      "AAAA,CACA"
+    );
+  };
+
+exports["test .fromStringWithSourceMap() ignores unusable endpoints"] =
+  async function (assert) {
+    for (const [mappings, sourceRoot, path] of [
+      ["AAAA,EAAE"], // column 2 is past the end of the input
+      ["AAAA,C"], // no original position
+      ["AAAA,CCAA"], // empty source filename
+      ["AAAA,CCAA", "..", "src"], // empty after resolving the relative path
+    ]) {
+      const input = {
+        version: 3,
+        sources: ["a.js", ""],
+        names: [],
+        mappings,
+        sourceRoot,
+      };
+      const node = await SourceMapConsumer.with(input, null, consumer =>
+        SourceNode.fromStringWithSourceMap("x", consumer, path)
+      );
+      assert.equal(node.toStringWithSourceMap().map.toJSON().mappings, "AAAA");
+    }
+  };
+
 exports["test .fromStringWithSourceMap() empty map"] = forEachNewline(
   async function (assert, nl) {
     let map = await new SourceMapConsumer(util.emptyMap);
