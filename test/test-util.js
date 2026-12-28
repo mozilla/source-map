@@ -229,6 +229,15 @@ exports["test relative()"] = function (assert) {
 
   assert.equal(libUtil.relative("/", "/the/root/one.js"), "the/root/one.js");
   assert.equal(libUtil.relative("/", "the/root/one.js"), "the/root/one.js");
+
+  assert.equal(
+    libUtil.relative("http://ann@the/root", "http://ann@the/root/one.js"),
+    "one.js"
+  );
+  assert.equal(
+    libUtil.relative("http://ann@the/root", "http://bob@the/root/one.js"),
+    "http://bob@the/root/one.js"
+  );
 };
 
 exports["test computeSourceURL"] = function (assert) {
