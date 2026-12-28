@@ -2376,6 +2376,45 @@ exports["test nested indexed source map offsets add up"] = async function (
   consumer.destroy();
 };
 
+exports["test generated positions in and after a nested indexed map"] =
+  async function (assert) {
+    const nested = nestedIndexedMap(1, 1);
+    nested.sections[0].offset.column = 2;
+    nested.sections[0].map.sourceRoot = "/src";
+    const consumer = await new SourceMapConsumer({
+      version: 3,
+      sections: [
+        { offset: { line: 2, column: 4 }, map: nested },
+        {
+          offset: { line: 5, column: 3 },
+          map: { ...nestedIndexedMap(0, 0), sources: ["b.js"] },
+        },
+      ],
+    });
+
+    for (const [source, line, column] of [
+      ["a.js", 4, 2],
+      ["/src/a.js", 4, 2],
+      ["b.js", 6, 3],
+    ]) {
+      const original = { source, line: 1, column: 0 };
+      const generated = { line, column, lastColumn: null };
+      assert.deepEqual(consumer.generatedPositionFor(original), generated);
+      assert.deepEqual(consumer.allGeneratedPositionsFor(original), [
+        generated,
+      ]);
+    }
+
+    const missing = { source: "missing.js", line: 1, column: 0 };
+    assert.deepEqual(consumer.generatedPositionFor(missing), {
+      line: null,
+      column: null,
+      lastColumn: null,
+    });
+    assert.deepEqual(consumer.allGeneratedPositionsFor(missing), []);
+    consumer.destroy();
+  };
+
 exports[
   "test nested indexed source map errors when total offset line is too large"
 ] = async function (assert) {
