@@ -261,6 +261,16 @@ exports["test .fromSourceMap with sourcesContent"] = async function (assert) {
   util.assertEqualMaps(assert, map.toJSON(), util.testMapWithSourcesContent);
 };
 
+exports["test .fromSourceMap with a relative sourceRoot"] = async function (
+  assert
+) {
+  const input = { ...util.testMapWithSourcesContent, sourceRoot: "../src" };
+  const smc = await new SourceMapConsumer(input);
+  const map = SourceMapGenerator.fromSourceMap(smc);
+  smc.destroy();
+  util.assertEqualMaps(assert, map.toJSON(), input);
+};
+
 exports["test .fromSourceMap with single source"] = async function (assert) {
   const smc = await new SourceMapConsumer(util.testMapSingleSource);
   const map = SourceMapGenerator.fromSourceMap(smc);
